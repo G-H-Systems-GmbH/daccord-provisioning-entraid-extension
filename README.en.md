@@ -8,6 +8,8 @@ The TaskHandler carries out provisioning tasks from daccord in **Microsoft Entra
 
 Version 2.0 is for **daccord 2.3** and belongs to the JavaConnector Extension **daccord-javaconnector-entraid-extension 2.0**; both are shipped together. The Entra ID logic (strategies, synced accounts, defaults) lives in the JavaConnector Extension, the TaskHandler supplies the values.
 
+The source code is available as a code example on GitHub: [https://github.com/G-H-Systems-GmbH/daccord-provisioning-entraid-extension](https://github.com/G-H-Systems-GmbH/daccord-provisioning-entraid-extension).
+
 ## Contents
 
 - [Features](#features)
@@ -42,6 +44,23 @@ Version 2.0 is for **daccord 2.3** and belongs to the JavaConnector Extension **
 | `collectorid` | ID of the Entra ID collector |
 
 ## ProvisioningConfiguration
+
+The configuration is a tree:
+
+`ProvisioningConfiguration` → `HAS_CONFIGURATION` → object node (label `Account`, `SecurityObject` or `HAS_PERMISSION`) → `HAS_CONFIGURATION` → `ProvisioningTask {action}` (`add`, `modify`, `modifystatus`, `modifypassword`, `rename`, `move`, `remove`, …)
+
+Every value lives in the node it belongs to, under its plain name – without an `<object>_<action>_` prefix. The core (provisioning plugin 2.3.7) merges configuration, object node and task node before calling the TaskHandler; the value of the deeper node wins. The TaskHandler reads all keys directly under their plain name; there is no fallback to old prefixed names. It reads no keys of its own from the `HAS_PERMISSION` node.
+
+Example:
+
+| Node | Attribute |
+|---|---|
+| `ProvisioningConfiguration` | `collectorid`, `domainname` |
+| `Account` | `sharing_strategy`, `usertype`, `password_strategy`, `syncedaccount_policy` |
+| `SecurityObject` | `mailenabled`, `securityenabled` |
+| `ProvisioningTask {action:'add'}` below `Account` | `initial_accountenabled`, `password_forcechangenextsignin` |
+
+The action names shown in the portal come from Translation nodes at the task node: `(pt)-[:HAS_TRANSLATION {languagecode, property:'name'}]->(:Translation {value})`.
 
 | Key | Default | Effect |
 |---|---|---|
@@ -94,6 +113,26 @@ For every value: request (`request_*`) before person before task (`object_*`).
 | addPermission, removePermission | IDs of account and group | membership |
 | customAccountCommand, customSecurityObjectCommand | `request_command`/`object_command`, all `request_*` | command of the JavaConnector Extension |
 
+### Description (displayname)
+
+The TaskHandler sets the description of the provisioning task (`ProvisioningRequest.displayname`), shown in the task list. Account name: `object_name`, otherwise `request_name`; group name: `object_name` > `request_name` > `object_uniqueid`.
+
+| Action | Description (displayname) |
+|---|---|
+| addAccount | `mailNickname` of the new account (only on success) |
+| modifyAccount, modifyAccountPassword, removeAccount | account name |
+| reconcileAccount | account name, otherwise `object_uniqueid` |
+| modifyAccountStatus | `account -> active`/`inactive` |
+| modifyAccountType | `account -> type` |
+| renameAccount | `old -> new` (only the new name if both are equal or the old one is unknown) |
+| moveAccount | `account -> department` (otherwise `officeLocation`; without target only the account) |
+| customAccountCommand | `account -> command` (account otherwise `object_uniqueid`) |
+| addSecurityObject | group name (only on success) |
+| modifySecurityObject, moveSecurityObject, reconcileSecurityObject, removeSecurityObject | group name |
+| renameSecurityObject | `old -> new` (only the new name if both are equal or the old one is unknown) |
+| customSecurityObjectCommand | `group -> command` |
+| addPermission, removePermission | `account -> group` (account: `username` > `name` > `uniqueid`, group: `name` > `uniqueid`) |
+
 An account that has just been created and not been collected yet has no ID in daccord. For memberships it is then derived from the `globaluniqueid` (`<systemid>-<id>`), so that the permission can be granted right away.
 
 Empty values are not transferred. **Clearing** a field in Entra ID is not possible at the moment.
@@ -126,7 +165,7 @@ The test runs with the `-runnable.jar` against a real daccord 2.3 system, its Ja
 ```bash
 mvn clean package
 mkdir -p ~/provtest-entraid && cp examples/*.xml ~/provtest-entraid/
-cp target/daccord-provisioning-entraid-extension-2.0.0-runnable.jar ~/provtest-entraid/
+cp target/daccord-provisioning-entraid-extension-2.0.1-runnable.jar ~/provtest-entraid/
 scp <daccord-server>:/opt/GuH/daccord-provisioning-gadget/conf/config.xml ~/provtest-entraid/
 cd ~/provtest-entraid
 ```
@@ -136,7 +175,7 @@ Replace `YOUR_SYSTEM_ID`, `YOUR_COLLECTOR_ID` and – after creation – `YOUR_U
 ### Call
 
 ```bash
-java -Dlog4j2.level=DEBUG -jar daccord-provisioning-entraid-extension-2.0.0-runnable.jar \
+java -Dlog4j2.level=DEBUG -jar daccord-provisioning-entraid-extension-2.0.1-runnable.jar \
   <action> /opt/GuH/daccord-provisioning-gadget/res config.xml <task>.xml
 ```
 

@@ -8,6 +8,8 @@ Der TaskHandler setzt Provisionierungsaufträge aus daccord in **Microsoft Entra
 
 Version 2.0 ist für **daccord 2.3** und gehört zur JavaConnector Extension **daccord-javaconnector-entraid-extension 2.0**; beide werden zusammen ausgeliefert. Die Fachlogik von Entra ID (Strategien, synchronisierte Konten, Standardwerte) liegt in der JavaConnector Extension, der TaskHandler liefert die Werte.
 
+Der Quellcode steht als Code-Beispiel auf GitHub bereit: [https://github.com/G-H-Systems-GmbH/daccord-provisioning-entraid-extension](https://github.com/G-H-Systems-GmbH/daccord-provisioning-entraid-extension).
+
 ## Inhalt
 
 - [Funktionsumfang](#funktionsumfang)
@@ -42,6 +44,23 @@ Version 2.0 ist für **daccord 2.3** und gehört zur JavaConnector Extension **d
 | `collectorid` | ID des Entra ID-Collectors |
 
 ## ProvisioningConfiguration
+
+Die Konfiguration ist ein Baum:
+
+`ProvisioningConfiguration` → `HAS_CONFIGURATION` → Objektknoten (Label `Account`, `SecurityObject` oder `HAS_PERMISSION`) → `HAS_CONFIGURATION` → `ProvisioningTask {action}` (`add`, `modify`, `modifystatus`, `modifypassword`, `rename`, `move`, `remove`, …)
+
+Jeder Wert steht in dem Knoten, zu dem er gehört, unter seinem einfachen Namen – ohne Präfix `<objekt>_<aktion>_`. Der Core (Provisioning-Plugin 2.3.7) führt Konfiguration, Objektknoten und Auftragsknoten zusammen, bevor er den TaskHandler aufruft; der Wert des tieferen Knotens gewinnt. Der TaskHandler liest alle Schlüssel direkt unter ihrem einfachen Namen; einen Rückfall auf alte Namen mit Präfix gibt es nicht. Am `HAS_PERMISSION`-Knoten liest er keine eigenen Schlüssel.
+
+Beispiel:
+
+| Knoten | Attribut |
+|---|---|
+| `ProvisioningConfiguration` | `collectorid`, `domainname` |
+| `Account` | `sharing_strategy`, `usertype`, `password_strategy`, `syncedaccount_policy` |
+| `SecurityObject` | `mailenabled`, `securityenabled` |
+| `ProvisioningTask {action:'add'}` unter `Account` | `initial_accountenabled`, `password_forcechangenextsignin` |
+
+Die im Portal angezeigten Aktionsnamen kommen aus Translation-Knoten am Auftragsknoten: `(pt)-[:HAS_TRANSLATION {languagecode, property:'name'}]->(:Translation {value})`.
 
 | Schlüssel | Standard | Wirkung |
 |---|---|---|
@@ -94,6 +113,26 @@ Bei jedem Wert gilt: Antrag (`request_*`) vor Person vor Auftrag (`object_*`).
 | addPermission, removePermission | IDs von Konto und Gruppe | Mitgliedschaft |
 | customAccountCommand, customSecurityObjectCommand | `request_command`/`object_command`, alle `request_*` | Befehl der JavaConnector Extension |
 
+### Beschreibung (displayname)
+
+Der TaskHandler setzt die Beschreibung des Provisionierungsauftrags (`ProvisioningRequest.displayname`), die in der Auftragsliste angezeigt wird. Kontoname: `object_name`, sonst `request_name`; Gruppenname: `object_name` > `request_name` > `object_uniqueid`.
+
+| Aktion | Beschreibung (displayname) |
+|---|---|
+| addAccount | `mailNickname` des neuen Kontos (nur bei Erfolg) |
+| modifyAccount, modifyAccountPassword, removeAccount | Kontoname |
+| reconcileAccount | Kontoname, sonst `object_uniqueid` |
+| modifyAccountStatus | `Konto -> active`/`inactive` |
+| modifyAccountType | `Konto -> Typ` |
+| renameAccount | `alt -> neu` (nur der neue Name, wenn beide gleich sind oder der alte unbekannt ist) |
+| moveAccount | `Konto -> department` (sonst `officeLocation`; ohne Ziel nur das Konto) |
+| customAccountCommand | `Konto -> Befehl` (Konto sonst `object_uniqueid`) |
+| addSecurityObject | Gruppenname (nur bei Erfolg) |
+| modifySecurityObject, moveSecurityObject, reconcileSecurityObject, removeSecurityObject | Gruppenname |
+| renameSecurityObject | `alt -> neu` (nur der neue Name, wenn beide gleich sind oder der alte unbekannt ist) |
+| customSecurityObjectCommand | `Gruppe -> Befehl` |
+| addPermission, removePermission | `Konto -> Gruppe` (Konto: `username` > `name` > `uniqueid`, Gruppe: `name` > `uniqueid`) |
+
 Ein Konto, das gerade erst angelegt und noch nicht eingesammelt wurde, hat in daccord noch keine ID. Für Mitgliedschaften wird sie dann aus der `globaluniqueid` (`<systemid>-<id>`) abgeleitet, damit die Berechtigung sofort vergeben werden kann.
 
 Leere Werte werden nicht übertragen. Ein Feld in Entra ID zu **leeren** ist derzeit nicht möglich.
@@ -126,7 +165,7 @@ Der Test läuft mit dem `-runnable.jar` gegen ein echtes daccord-2.3-System, des
 ```bash
 mvn clean package
 mkdir -p ~/provtest-entraid && cp examples/*.xml ~/provtest-entraid/
-cp target/daccord-provisioning-entraid-extension-2.0.0-runnable.jar ~/provtest-entraid/
+cp target/daccord-provisioning-entraid-extension-2.0.1-runnable.jar ~/provtest-entraid/
 scp <daccord-server>:/opt/GuH/daccord-provisioning-gadget/conf/config.xml ~/provtest-entraid/
 cd ~/provtest-entraid
 ```
@@ -136,7 +175,7 @@ In **jeder** Auftragsdatei `YOUR_SYSTEM_ID`, `YOUR_COLLECTOR_ID` und – nach de
 ### Aufruf
 
 ```bash
-java -Dlog4j2.level=DEBUG -jar daccord-provisioning-entraid-extension-2.0.0-runnable.jar \
+java -Dlog4j2.level=DEBUG -jar daccord-provisioning-entraid-extension-2.0.1-runnable.jar \
   <aktion> /opt/GuH/daccord-provisioning-gadget/res config.xml <auftrag>.xml
 ```
 

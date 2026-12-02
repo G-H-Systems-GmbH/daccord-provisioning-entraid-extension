@@ -202,6 +202,47 @@ public class EntraIDProvisioningTaskHandler implements DACProvisioningTaskHandle
 		return trResponse;
 	}
 
+	// =========================================================================
+	// securityObjectName - the current name of the security object
+	// (object_name > request_name > object_uniqueid)
+	// =========================================================================
+	private static String securityObjectName(HashMap<String, String> hmTask) {
+		for (String key : new String[] { "object_name", "request_name", "object_uniqueid" }) {
+			String value = hmTask.getOrDefault(key, "");
+			if (value != null && !value.isBlank())
+				return value.trim();
+		}
+		return "";
+	}
+
+	// =========================================================================
+	// permissionName - "<account> -> <security object>" for permission tasks
+	// account: username > name > uniqueid ; security object: name > uniqueid
+	// =========================================================================
+	private static String permissionName(HashMap<String, String> hmAccount, HashMap<String, String> hmSecurityObject) {
+		String account = firstNonBlank(hmAccount, "username", "name", "uniqueid");
+		String securityobject = firstNonBlank(hmSecurityObject, "name", "uniqueid");
+		if (account.isBlank())
+			return securityobject;
+		if (securityobject.isBlank())
+			return account;
+		return account + " -> " + securityobject;
+	}
+
+	// =========================================================================
+	// firstNonBlank - first non-blank trimmed value of the given keys (null-safe)
+	// =========================================================================
+	private static String firstNonBlank(HashMap<String, String> hmValues, String... keys) {
+		if (hmValues == null)
+			return "";
+		for (String key : keys) {
+			String value = hmValues.get(key);
+			if (value != null && !value.isBlank())
+				return value.trim();
+		}
+		return "";
+	}
+
 	@Override
 	public DACTaskResponse modifyAccountPassword(HashMap<String, Object> hmData, HashMap<String, String> hmTask, HashMap<String, String> hmPerson,
 			HashMap<String, String> hmSystem, HashMap<String, String> hmProvisioningConfiguration) throws Exception {
@@ -372,7 +413,8 @@ public class EntraIDProvisioningTaskHandler implements DACProvisioningTaskHandle
 				new GadgetAPIVariable("xmldatastring", xmlAttributes.toString(), GadgetAPIVariable.type_STRING),
 				variable("accountuniqueid", accountuniqueid));
 
-		return toTaskResponse(response);
+		String name = accountName(hmTask);
+		return withDisplayname(toTaskResponse(response), name.isBlank() ? firstNonBlank(hmTask, "object_uniqueid") : name);
 	}
 
 	@Override
@@ -432,7 +474,12 @@ public class EntraIDProvisioningTaskHandler implements DACProvisioningTaskHandle
 
 		initLog(hmData);
 		log.debug("EntraIDProvisioningTaskHandler()...customAccountCommand()...[running]");
-		return executeCustomCommand(hmData, hmTask, hmProvisioningConfiguration, "account");
+		String name = accountName(hmTask);
+		if (name.isBlank())
+			name = firstNonBlank(hmTask, "object_uniqueid");
+		String command = firstNonBlank(hmTask, "request_command", "object_command");
+		return withDisplayname(executeCustomCommand(hmData, hmTask, hmProvisioningConfiguration, "account"),
+			command.isBlank() ? name : name + " -> " + command);
 	}
 
 	// =========================================================================
@@ -503,7 +550,7 @@ public class EntraIDProvisioningTaskHandler implements DACProvisioningTaskHandle
 				new GadgetAPIVariable("xmldatastring", xmlAttributes.toString(), GadgetAPIVariable.type_STRING),
 				variable("securityobjectuniqueid", securityobjectuniqueid));
 
-		return toTaskResponse(response);
+		return withDisplayname(toTaskResponse(response), securityObjectName(hmTask));
 	}
 
 	@Override
@@ -529,7 +576,8 @@ public class EntraIDProvisioningTaskHandler implements DACProvisioningTaskHandle
 			trResponse.setObjectName(name);
 			trResponse.addProperty("name", name);
 		}
-		return trResponse;
+		String current = hmTask.getOrDefault("object_name", "").trim();
+		return withDisplayname(trResponse, current.isBlank() || current.equals(name) ? name : current + " -> " + name);
 	}
 
 	@Override
@@ -547,7 +595,7 @@ public class EntraIDProvisioningTaskHandler implements DACProvisioningTaskHandle
 				new GadgetAPIVariable("xmldatastring", xmlAttributes.toString(), GadgetAPIVariable.type_STRING),
 				variable("securityobjectuniqueid", securityobjectuniqueid));
 
-		return toTaskResponse(response);
+		return withDisplayname(toTaskResponse(response), securityObjectName(hmTask));
 	}
 
 	@Override
@@ -559,7 +607,8 @@ public class EntraIDProvisioningTaskHandler implements DACProvisioningTaskHandle
 
 		// Entra ID groups have no container concept either - map to an attribute update, same as
 		// modifySecurityObject
-		return modifySecurityObject(hmData, hmTask, hmPerson, hmSystem, hmProvisioningConfiguration);
+		return withDisplayname(modifySecurityObject(hmData, hmTask, hmPerson, hmSystem, hmProvisioningConfiguration),
+			securityObjectName(hmTask));
 	}
 
 	@Override
@@ -577,7 +626,7 @@ public class EntraIDProvisioningTaskHandler implements DACProvisioningTaskHandle
 				new GadgetAPIVariable("xmldatastring", xmlAttributes.toString(), GadgetAPIVariable.type_STRING),
 				variable("securityobjectuniqueid", securityobjectuniqueid));
 
-		return toTaskResponse(response, securityobjectuniqueid);
+		return withDisplayname(toTaskResponse(response, securityobjectuniqueid), securityObjectName(hmTask));
 	}
 
 	@Override
@@ -586,7 +635,10 @@ public class EntraIDProvisioningTaskHandler implements DACProvisioningTaskHandle
 
 		initLog(hmData);
 		log.debug("EntraIDProvisioningTaskHandler()...customSecurityObjectCommand()...[running]");
-		return executeCustomCommand(hmData, hmTask, hmProvisioningConfiguration, "securityobject");
+		String name = securityObjectName(hmTask);
+		String command = firstNonBlank(hmTask, "request_command", "object_command");
+		return withDisplayname(executeCustomCommand(hmData, hmTask, hmProvisioningConfiguration, "securityobject"),
+			command.isBlank() ? name : name + " -> " + command);
 	}
 
 	// =========================================================================
@@ -619,7 +671,7 @@ public class EntraIDProvisioningTaskHandler implements DACProvisioningTaskHandle
 				new GadgetAPIVariable("accountuniqueid", accountuniqueid, GadgetAPIVariable.type_STRING),
 				new GadgetAPIVariable("securityobjectuniqueid", securityobjectuniqueid, GadgetAPIVariable.type_STRING));
 
-		return toTaskResponse(response);
+		return withDisplayname(toTaskResponse(response), permissionName(hmAccount, hmSecurityObject));
 	}
 
 	@Override
@@ -640,7 +692,7 @@ public class EntraIDProvisioningTaskHandler implements DACProvisioningTaskHandle
 				new GadgetAPIVariable("accountuniqueid", accountuniqueid, GadgetAPIVariable.type_STRING),
 				new GadgetAPIVariable("securityobjectuniqueid", securityobjectuniqueid, GadgetAPIVariable.type_STRING));
 
-		return toTaskResponse(response);
+		return withDisplayname(toTaskResponse(response), permissionName(hmAccount, hmSecurityObject));
 	}
 
 	// =========================================================================
